@@ -16,6 +16,7 @@ import { ROOT, searchConfig } from "./config";
 import { runProcess } from "./process";
 import { collectCompany, withSourceBudget, type CompanyJobs } from "./company";
 import { evaluate, resumeText } from "./ai";
+import { CodexUnavailable } from "./codex-cli";
 import { screenJob, normalizedLocations } from "./screening";
 import { canStartEvaluation, EVALUATION_TIMEOUT_MS } from "./workflow-budget";
 export const WORKFLOW_LOCK = 7284519;
@@ -347,6 +348,16 @@ export async function runWorkflow(trigger = "manual") {
         evaluated++;
       } catch (e) {
         errors.push(`Evaluation ${job.id}: ${String(e)}`);
+        if (e instanceof CodexUnavailable && !disconnected) {
+          await client.query(
+            "UPDATE jobs SET attempts=GREATEST(0,attempts-1) WHERE id=$1",
+            [job.id],
+          );
+          errors.push(
+            "Evaluation stopped because the Codex CLI is unavailable. Remaining jobs stayed queued.",
+          );
+          break;
+        }
         if (!disconnected)
           await client.query(
             `UPDATE jobs SET state='error',error=$2 WHERE id=$1`,

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import pdf from "pdf-parse/lib/pdf-parse.js";
 import { DATA, OPS, searchConfig } from "./config";
-import { runProcess } from "./process";
+import { runCodex } from "./codex-cli";
 import { evaluationSchema, type Evaluation } from "./domain";
 import {
   resumeSchema,
@@ -48,8 +48,7 @@ export async function ask<T extends z.ZodType>(
       output = path.join(dir, "result.json");
     await fs.writeFile(schemaPath, JSON.stringify(jsonSchema));
     try {
-      await runProcess(
-        process.env.CODEX_BIN || "codex",
+      await runCodex(
         [
           "exec",
           "--ephemeral",
