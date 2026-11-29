@@ -8,10 +8,11 @@ Requirements: Node 22.13+ (24 recommended), Python 3.11+, Git, Docker Desktop, a
 
 ```powershell
 npm run setup
-npm start
 ```
 
-Open http://127.0.0.1:4100. Setup generates a local database password, clones pinned Career Ops, installs JobSpy in `.venv`, starts Postgres, builds the dashboard and registers Windows tasks. To omit task registration, run `powershell -File scripts/setup.ps1 -SkipSchedule`.
+Open http://127.0.0.1:4100. Setup generates a local database password, clones pinned Career Ops, installs dependencies, starts Postgres, builds the dashboard, registers Windows tasks, starts the dashboard and verifies its health before reporting success. To omit task registration/startup, run `npm run setup -- -SkipSchedule`, then `npm start`.
+
+Every setup command has a named stage, progress messages and a timeout. Docker's container manager is checked before dependency installs; PostgreSQL readiness is limited to 60 seconds. If Docker is stuck, setup fails with the responsible stage instead of waiting indefinitely. Restart Docker Desktop and rerun setup; preserve the `jobfinder_jobfinder_pg` volume. Installed dependencies are reused while their manifest hashes remain unchanged. Force a dependency repair with `npm run setup -- -Reinstall`. The scheduled dashboard and daily scan use the same bounded PostgreSQL startup checks. Setup never pulls or builds Docker images.
 
 On another machine, copy your resume to `Samarth_Kumar_Bhardwaj_Resume.pdf`; it is intentionally excluded from Git, along with `.env`, companies.xlsx, generated documents, source job data and the database. Run `npm run dev` for frontend development at http://127.0.0.1:5173.
 
