@@ -187,6 +187,7 @@ export async function runWorkflow(trigger = "manual") {
       [id, name, discovered, evaluated, filtered, JSON.stringify(errors)],
     );
   };
+  const observed = new Map<string, boolean>();
   const accept = async (raw: unknown) => {
     check();
     const j = jobSchema.parse(raw);
@@ -195,9 +196,11 @@ export async function runWorkflow(trigger = "manual") {
       j,
       (await searchConfig()).maxRequiredExperienceYears,
     ).eligible;
-    await ingest(j);
-    discovered++;
-    if (!eligible) filtered++;
+    const jobId = await ingest(j);
+    const previouslyEligible = observed.get(jobId);
+    observed.set(jobId, eligible);
+    discovered = observed.size;
+    filtered += Number(!eligible) - Number(previouslyEligible === false);
   };
   try {
     locked = (
@@ -323,6 +326,7 @@ export async function runWorkflow(trigger = "manual") {
     );
     const cv = eligible.length ? await resumeText() : "";
     let attempted = 0;
+    let scoredFromScan = 0;
     for (const [index, job] of eligible.slice(0, limit).entries()) {
       check();
       if (recency(job.metadata) !== "fresh") continue;
@@ -346,6 +350,7 @@ export async function runWorkflow(trigger = "manual") {
         });
         await saveEvaluation(client, job, result);
         evaluated++;
+        if (observed.has(job.id)) scoredFromScan++;
       } catch (e) {
         errors.push(`Evaluation ${job.id}: ${String(e)}`);
         if (e instanceof CodexUnavailable && !disconnected) {
@@ -371,8 +376,17 @@ export async function runWorkflow(trigger = "manual") {
       );
     await phase("Finished");
     await client.query(
-      `UPDATE runs SET state=$2,finished_at=now(),updated_at=now() WHERE id=$1`,
-      [id, errors.length ? "partial" : "completed"],
+      `UPDATE runs SET state=$2,evaluation_counts=$3,finished_at=now(),updated_at=now() WHERE id=$1`,
+      [
+        id,
+        errors.length ? "partial" : "completed",
+        {
+          eligible: eligible.length,
+          attempted,
+          scoredFromScan,
+          scoredFromBacklog: evaluated - scoredFromScan,
+        },
+      ],
     );
     return { id, discovered, evaluated, filtered, errors };
   } catch (e) {

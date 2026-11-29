@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import { evaluationDate } from "./date";
@@ -22,6 +22,14 @@ type Job = {
   manual?: boolean;
   evaluated_at?: string | null;
   application_status?: "applied" | "did_not_apply" | null;
+  salary?: {
+    minLpa: number;
+    maxLpa: number;
+    samples: number;
+    experience?: string;
+    source: string;
+    checkedAt: string;
+  } | null;
 };
 type Filters = {
   company: { value: string; count: number }[];
@@ -67,6 +75,81 @@ function ViewIcon() {
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
       <circle cx="12" cy="12" r="3" />
     </svg>
+  );
+}
+function JobActions({
+  name,
+  tab,
+  status,
+  busy,
+  onView,
+  onChange,
+}: {
+  name: string;
+  tab: string;
+  status: Job["application_status"];
+  busy: boolean;
+  onView: () => void;
+  onChange: (status: "applied" | "did_not_apply") => void;
+}) {
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const open = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const panel = menu.current;
+    if (!panel) return;
+    panel.style.left = `${Math.max(8, bounds.right - 144)}px`;
+    panel.style.top = `${bounds.bottom + 128 > window.innerHeight ? Math.max(8, bounds.top - 126) : bounds.bottom + 4}px`;
+  };
+  const act = (fn: () => void) => {
+    menu.current?.hidePopover();
+    fn();
+  };
+  // Career Ops recommendations are separate from a user marking an application sent.
+  const canApply = tab !== "apply" && status !== "applied";
+  const canReject = tab !== "rejected" && status !== "did_not_apply";
+  return (
+    <div onClick={(event) => event.stopPropagation()}>
+      <button
+        type="button"
+        className="icon-button"
+        popoverTarget={id}
+        onClick={open}
+        aria-label={`Actions for ${name}`}
+        title="Job actions"
+      >
+        <ActionIcon name="more" />
+      </button>
+      <div
+        id={id}
+        ref={menu}
+        popover="auto"
+        className="job-actions-menu"
+        aria-label={`Actions for ${name}`}
+      >
+        <button type="button" onClick={() => act(onView)}>
+          <ViewIcon /> View
+        </button>
+        {canApply && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => act(() => onChange("applied"))}
+          >
+            <ActionIcon name="check" /> Apply
+          </button>
+        )}
+        {canReject && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => act(() => onChange("did_not_apply"))}
+          >
+            <ActionIcon name="close" /> Reject
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 function ApplicationStatus({
@@ -441,6 +524,8 @@ function App() {
     [runsTotal, setRunsTotal] = useState(0);
   const [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
+    [loadedTab, setLoadedTab] = useState(""),
+    [opening, setOpening] = useState(false),
     [busy, setBusy] = useState(""),
     [notice, setNotice] = useState("");
   const [url, setUrl] = useState(""),
@@ -449,6 +534,7 @@ function App() {
     [pastedLocation, setPastedLocation] = useState(""),
     [pastedDescription, setPastedDescription] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
+  const latestView = useRef("");
   const query = new URLSearchParams({
     tab: ["url", "history"].includes(tab) ? "all" : tab,
     q,
@@ -457,6 +543,7 @@ function App() {
     location,
     offset: String(offset),
   }).toString();
+  latestView.current = `${tab}:${query}`;
   function applyRows(data: any) {
     setJobs(data.jobs);
     setTotal(data.total);
@@ -478,10 +565,19 @@ function App() {
             setRuns(data.runs);
             setRunsTotal(data.total);
           } else if (tab === "url") setSubmissions(data.submissions);
-          else applyRows(data);
+          else {
+            applyRows(data);
+            setLoadedTab(tab);
+          }
         })
         .catch((e) => {
-          if (e.name !== "AbortError") setError(String(e));
+          if (abort.signal.aborted) return;
+          setError(String(e));
+          if (tab !== "url" && tab !== "history") {
+            setJobs([]);
+            setTotal(0);
+            setLoadedTab(tab);
+          }
         })
         .finally(() => {
           if (!abort.signal.aborted) setLoading(false);
@@ -504,6 +600,7 @@ function App() {
     if (selected) modal.current?.showModal();
   }, [selected?.id]);
   async function refresh(resetPage = false) {
+    const view = latestView.current;
     setBusy("refresh");
     setError("");
     try {
@@ -522,7 +619,10 @@ function App() {
       if (tab === "history") {
         setRuns(j.runs);
         setRunsTotal(j.total);
-      } else if (j) applyRows(j);
+      } else if (j && latestView.current === view) {
+        applyRows(j);
+        setLoadedTab(tab);
+      }
       setSubmissions(u.submissions);
       const current = u.submissions.find((x: any) => x.id === activeSubmission);
       if (current?.job_id) setManualJob(await api(`/jobs/${current.job_id}`));
@@ -554,11 +654,15 @@ function App() {
     }
   }
   async function open(id: string, inline = false) {
+    if (opening) return;
+    setOpening(true);
     try {
       const j = await api(`/jobs/${id}`);
       inline ? setManualJob(j) : setSelected(j);
     } catch (e) {
       setError(String(e));
+    } finally {
+      setOpening(false);
     }
   }
   function setApplication(id: string, value: "applied" | "did_not_apply") {
@@ -571,7 +675,8 @@ function App() {
   const currentSubmission = submissions.find((s) => s.id === activeSubmission);
   const filterValue = { company, role, location };
   const setters = { company: setCompany, role: setRole, location: setLocation };
-  const tooltip = `Daily at 9:00 AM · Last 24 hours · ${status?.timezone || "Asia/Kolkata"}${status?.nextRun ? `\nNext: ${date(status.nextRun)}` : ""}${run ? `\n${run.phase} · ${run.discovered} collected · ${run.filtered || 0} filtered · ${run.evaluated} evaluated` : ""}`;
+  const counts = run?.evaluation_counts;
+  const tooltip = `Daily at 9:00 AM · Last 24 hours · ${status?.timezone || "Asia/Kolkata"}${status?.nextRun ? `\nNext: ${date(status.nextRun)}` : ""}${run ? `\n${run.phase} · ${run.discovered} collected · ${run.filtered || 0} filtered · ${run.evaluated} evaluated` : ""}${counts ? `\n${counts.scoredFromScan} from this scan · ${counts.scoredFromBacklog} carried over` : run ? "\nEvaluations can include jobs carried over from earlier runs." : ""}`;
   return (
     <main>
       <header>
@@ -595,6 +700,9 @@ function App() {
             </span>
           </button>
           <button disabled={!!busy} onClick={() => void refresh()}>
+            {busy === "refresh" && (
+              <span className="spinner" aria-hidden="true" />
+            )}
             {busy === "refresh" ? "Refreshing…" : "Refresh"}
           </button>
           {tab !== "history" && (
@@ -630,10 +738,22 @@ function App() {
               })
             }
           >
-            Run workflow
+            {(busy === "run" || running) && (
+              <span className="spinner" aria-hidden="true" />
+            )}
+            {busy === "run"
+              ? "Starting…"
+              : running
+                ? "Workflow running"
+                : "Run workflow"}
           </button>
         </div>
       </header>
+      {opening && (
+        <div className="detail-loading" role="status">
+          <span className="spinner" aria-hidden="true" /> Loading job details…
+        </div>
+      )}
       {error && (
         <div className="alert" role="alert">
           {error}
@@ -708,7 +828,18 @@ function App() {
                     <td>{r.phase}</td>
                     <td>{r.discovered}</td>
                     <td>{r.filtered || 0}</td>
-                    <td>{r.evaluated}</td>
+                    <td>
+                      {r.evaluated}
+                      {r.evaluation_counts && (
+                        <small className="run-breakdown">
+                          {r.evaluation_counts.scoredFromScan} this scan ·{" "}
+                          {r.evaluation_counts.scoredFromBacklog} carried over
+                          <br />
+                          {r.evaluation_counts.attempted} attempted of{" "}
+                          {r.evaluation_counts.eligible} eligible
+                        </small>
+                      )}
+                    </td>
                     <td>
                       {r.errors?.length ? (
                         <details className="run-diagnostics">
@@ -855,17 +986,21 @@ function App() {
               <table>
                 <thead>
                   <tr>
-                    <th>Role / Company</th>
+                    <th>Name</th>
                     <th>Status</th>
                     <th>Date</th>
-                    <th>Application status</th>
                     <th>Details</th>
                   </tr>
                 </thead>
                 <tbody>
                   {submissions.map((s) => (
-                    <tr key={s.id}>
-                      <td>
+                    <tr
+                      key={s.id}
+                      className={
+                        s.application_status === "applied" ? "applied-row" : ""
+                      }
+                    >
+                      <td className="job-name">
                         <a
                           href={s.url}
                           target="_blank"
@@ -874,6 +1009,9 @@ function App() {
                           {s.title || s.url}
                         </a>
                         <p>{s.company}</p>
+                        {s.application_status === "applied" && (
+                          <span className="applied-label">Applied</span>
+                        )}
                       </td>
                       <td>
                         {s.state}
@@ -885,26 +1023,20 @@ function App() {
                         </time>
                       </td>
                       <td>
-                        <ApplicationStatus
-                          id={s.job_id}
-                          value={s.application_status}
-                          disabled={!!busy}
-                          onChange={setApplication}
-                        />
-                      </td>
-                      <td>
                         {s.job_id && (
-                          <button
-                            className="icon-button"
-                            aria-label="View job"
-                            title="View job"
-                            onClick={() => {
+                          <JobActions
+                            name={s.title || "job"}
+                            tab={tab}
+                            status={s.application_status}
+                            busy={!!busy}
+                            onChange={(value) =>
+                              setApplication(s.job_id, value)
+                            }
+                            onView={() => {
                               setActiveSubmission(s.id);
                               void open(s.job_id, true);
                             }}
-                          >
-                            <ViewIcon />
-                          </button>
+                          />
                         )}
                       </td>
                     </tr>
@@ -971,103 +1103,133 @@ function App() {
               Clear filters
             </button>
           </div>
-          <section className="list" aria-label="Jobs">
+          <section
+            className="list job-list"
+            aria-label="Jobs"
+            aria-busy={loading || loadedTab !== tab}
+          >
+            <div
+              className={`table-progress ${loading || loadedTab !== tab ? "is-loading" : ""}`}
+              aria-hidden="true"
+            />
             <div className="tablewrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Role / Company</th>
+                    <th>Name</th>
                     <th>Location</th>
-                    <th>Source</th>
+                    <th>Salary</th>
                     <th>Score</th>
-                    <th>Evaluation</th>
+                    {tab === "all" && <th>Evaluation</th>}
                     <th>Date</th>
-                    <th>Application status</th>
                     <th>Details</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {jobs.map((j) => (
-                    <tr
-                      key={j.id}
-                      className="jobrow"
-                      onClick={() => void open(j.id)}
-                    >
-                      <td>
-                        <strong>{j.title}</strong>
-                        <span className="company">{j.company}</span>
-                      </td>
-                      <td>{j.location || "Not specified"}</td>
-                      <td className="capitalize">{j.source}</td>
-                      <td>
-                        <span
-                          className={
-                            Number(j.score) > 4 ? "score good" : "score"
-                          }
-                        >
-                          {j.state === "evaluated" &&
-                          j.score &&
-                          j.decision !== "review"
-                            ? `${Number(j.score).toFixed(1)} / 5`
-                            : "—"}
-                        </span>
-                      </td>
-                      <td>
-                        {j.state === "skipped"
-                          ? "Outside scan window"
-                          : j.state === "error"
-                            ? "Evaluation error"
-                            : j.decision === "review"
-                              ? "Confirmation needed"
-                              : j.state === "pending"
-                                ? "Awaiting score"
-                                : j.decision === "apply"
-                                  ? "Apply"
-                                  : "Rejected"}
-                      </td>
-                      <td className="date-cell">
-                        <time
-                          dateTime={j.evaluated_at || undefined}
-                          title="Evaluated at (Asia/Kolkata)"
-                        >
-                          {evaluationDate(j.evaluated_at)}
-                        </time>
-                      </td>
-                      <td>
-                        <ApplicationStatus
-                          id={j.id}
-                          value={j.application_status}
-                          disabled={!!busy}
-                          onChange={setApplication}
-                        />
-                      </td>
-                      <td>
-                        <button
-                          className="icon-button"
-                          aria-label="View job"
-                          title="View job"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void open(j.id);
-                          }}
-                        >
-                          <ViewIcon />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                <tbody key={tab}>
+                  {loadedTab === tab &&
+                    jobs.map((j) => (
+                      <tr
+                        key={j.id}
+                        className={`jobrow${j.application_status === "applied" ? " applied-row" : ""}`}
+                        onClick={() => void open(j.id)}
+                      >
+                        <td className="job-name">
+                          <strong>{j.title}</strong>
+                          <span className="company">{j.company}</span>
+                          {j.application_status === "applied" && (
+                            <span className="applied-label">Applied</span>
+                          )}
+                        </td>
+                        <td>{j.location || "Not specified"}</td>
+                        <td className="salary-cell">
+                          {j.salary ? (
+                            <>
+                              <strong>
+                                ₹{j.salary.minLpa}–{j.salary.maxLpa} LPA
+                              </strong>
+                              <small>
+                                {j.salary.samples}{" "}
+                                {j.salary.samples === 1 ? "report" : "reports"}
+                                {j.salary.experience
+                                  ? ` · ${j.salary.experience}`
+                                  : ""}
+                              </small>
+                            </>
+                          ) : (
+                            <span title="No AmbitionBox estimate for this job">
+                              —
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              Number(j.score) > 4 ? "score good" : "score"
+                            }
+                          >
+                            {j.state === "evaluated" &&
+                            j.score &&
+                            j.decision !== "review"
+                              ? `${Number(j.score).toFixed(1)} / 5`
+                              : "—"}
+                          </span>
+                        </td>
+                        {tab === "all" && (
+                          <td>
+                            {j.state === "skipped"
+                              ? "Outside scan window"
+                              : j.state === "error"
+                                ? "Evaluation error"
+                                : j.decision === "review"
+                                  ? "Confirmation needed"
+                                  : j.state === "pending"
+                                    ? "Awaiting score"
+                                    : j.decision === "apply"
+                                      ? "Apply"
+                                      : "Rejected"}
+                          </td>
+                        )}
+                        <td className="date-cell">
+                          <time
+                            dateTime={j.evaluated_at || undefined}
+                            title="Evaluated at (Asia/Kolkata)"
+                          >
+                            {evaluationDate(j.evaluated_at)}
+                          </time>
+                        </td>
+                        <td>
+                          <JobActions
+                            name={j.title}
+                            tab={tab}
+                            status={j.application_status}
+                            busy={!!busy}
+                            onView={() => void open(j.id)}
+                            onChange={(value) => setApplication(j.id, value)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
-            {!jobs.length && (
-              <div className="empty">
-                <h2>{loading ? "Loading jobs…" : "No jobs match this view"}</h2>
+            {(!jobs.length || loadedTab !== tab) && (
+              <div className="empty" role="status">
+                <h2>
+                  {loading || loadedTab !== tab ? (
+                    <>
+                      <span className="spinner" aria-hidden="true" /> Loading
+                      jobs…
+                    </>
+                  ) : (
+                    "No jobs match this view"
+                  )}
+                </h2>
               </div>
             )}
             <footer>
               <span>
-                {total} jobs
-                {total
+                {loadedTab === tab ? `${total} jobs` : " "}
+                {loadedTab === tab && total
                   ? ` · ${offset + 1}–${Math.min(offset + 50, total)}`
                   : ""}
               </span>

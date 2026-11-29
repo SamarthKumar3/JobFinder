@@ -179,6 +179,139 @@ input {
 .tablewrap {
   overflow: auto;
 }
+.job-list {
+  position: relative;
+}
+.job-name {
+  position: relative;
+}
+.applied-row .job-name::before {
+  content: "";
+  position: absolute;
+  inset: 5px auto 5px 0;
+  width: 4px;
+  border-radius: 6px 0 0 6px;
+  background: #27835c;
+}
+.applied-label {
+  display: block;
+  color: #246746;
+  font-size: 12px;
+  font-weight: 600;
+}
+.salary-cell strong {
+  white-space: nowrap;
+}
+.salary-cell small,
+.run-breakdown {
+  display: block;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.job-actions-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  width: 144px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 7px 20px #18282024;
+}
+.job-actions-menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  min-height: 36px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+.job-actions-menu button:hover {
+  background: #edf3ef;
+}
+.job-actions-menu svg {
+  width: 16px;
+  height: 16px;
+}
+.spinner {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  margin-inline-end: 0.45em;
+  vertical-align: -0.05em;
+  animation: spin 700ms linear infinite;
+}
+.detail-loading {
+  position: fixed;
+  right: 24px;
+  bottom: 20px;
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 9px 14px;
+  box-shadow: 0 7px 20px #18282024;
+  z-index: 2;
+}
+.table-progress {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+.table-progress.is-loading::before {
+  content: "";
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--accent);
+  animation: table-progress 950ms ease-in-out infinite alternate;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes table-progress {
+  to {
+    transform: translateX(233%);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.job-list tbody,
+dialog[open] {
+  animation: reveal 140ms ease-out;
+}
+.jobrow td {
+  transition: background-color 130ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .table-progress.is-loading::before,
+  .job-list tbody,
+  dialog[open] {
+    animation: none;
+  }
+  .jobrow td {
+    transition: none;
+  }
+}
 table {
   width: 100%;
   border-collapse: collapse;

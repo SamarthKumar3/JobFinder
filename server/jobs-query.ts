@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { filterClause, postedBeforeWeek } from "./domain";
 import { pool } from "./db";
+import { attachSalaries } from "./salary";
 export const querySchema = z.object({
   tab: z.enum(["all", "apply", "rejected", "pending"]).default("apply"),
   q: z.string().max(200).default(""),
@@ -10,15 +11,14 @@ export const querySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 export type JobQuery = z.infer<typeof querySchema>;
-export const visibleJobs =
-  "archived_at IS NULL AND (state <> 'filtered' OR application_status IS NOT NULL)";
+export const visibleJobs = `(archived_at IS NULL OR (${filterClause("apply")})) AND (state <> 'filtered' OR application_status IS NOT NULL)`;
 
 export async function archiveOldJobs(now = Date.now()) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const { rows } = await client.query(
-      "SELECT id,metadata FROM jobs WHERE archived_at IS NULL ORDER BY id FOR UPDATE",
+      `SELECT id,metadata FROM jobs WHERE archived_at IS NULL AND (${filterClause("apply")}) IS NOT TRUE ORDER BY id FOR UPDATE`,
     );
     const ids = rows
       .filter((job) => postedBeforeWeek(job.metadata, now))
@@ -60,7 +60,7 @@ export function jobWhere(
 export async function listJobs(query: JobQuery) {
   const where = jobWhere(query);
   const result = await pool.query(
-    `SELECT id,title,company,location,source,apply_url,score,decision,state,error,created_at,evaluated_at,application_status,application_status_updated_at FROM jobs WHERE ${where.sql} ORDER BY evaluated_at DESC NULLS LAST,created_at DESC,id LIMIT 50 OFFSET $${where.values.length + 1}`,
+    `SELECT id,title,company,location,locations,source,apply_url,score,decision,state,error,created_at,evaluated_at,application_status,application_status_updated_at FROM jobs WHERE ${where.sql} ORDER BY evaluated_at DESC NULLS LAST,created_at DESC,id LIMIT 50 OFFSET $${where.values.length + 1}`,
     [...where.values, query.offset],
   );
   const total = (
@@ -91,5 +91,9 @@ export async function listJobs(query: JobQuery) {
       return [key, rows] as const;
     }),
   );
-  return { jobs: result.rows, total, filters: Object.fromEntries(facets) };
+  return {
+    jobs: await attachSalaries(result.rows),
+    total,
+    filters: Object.fromEntries(facets),
+  };
 }

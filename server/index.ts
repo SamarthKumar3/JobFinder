@@ -135,7 +135,7 @@ app.post("/api/jobs/import", async (req, res) => {
 app.post("/api/jobs/:id/application-status", async (req, res) => {
   const status = z.enum(["applied", "did_not_apply"]).parse(req.body.status);
   const result = await pool.query(
-    "UPDATE jobs SET application_status=$2,application_status_updated_at=now() WHERE id=$1 RETURNING id,application_status,application_status_updated_at",
+    "UPDATE jobs SET application_status=$2,application_status_updated_at=now(),archived_at=NULL WHERE id=$1 RETURNING id,application_status,application_status_updated_at",
     [uuid(req.params.id), status],
   );
   if (!result.rowCount) return res.status(404).json({ error: "Job not found" });

@@ -46,6 +46,7 @@ export async function migrate() {
       WHERE j.evaluated_at IS NULL AND j.state='evaluated';
     ALTER TABLE runs ADD COLUMN IF NOT EXISTS phase text NOT NULL DEFAULT 'starting';
     ALTER TABLE runs ADD COLUMN IF NOT EXISTS filtered integer NOT NULL DEFAULT 0;
+    ALTER TABLE runs ADD COLUMN IF NOT EXISTS evaluation_counts jsonb;
     ALTER TABLE runs ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
     CREATE TABLE IF NOT EXISTS submissions (
       id uuid PRIMARY KEY,url text NOT NULL,state text NOT NULL DEFAULT 'queued',
