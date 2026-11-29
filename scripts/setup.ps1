@@ -2,8 +2,18 @@ param([switch]$SkipSchedule, [switch]$Reinstall)
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 function Invoke-SetupStep([string]$Label, [int]$Seconds, [string]$Executable, [string[]]$Arguments) {
-  & node "$PSScriptRoot/run-command.mjs" --label $Label --timeout $Seconds -- $Executable @Arguments
-  if ($LASTEXITCODE -ne 0) { throw "$Label failed (exit $LASTEXITCODE). Setup stopped; fix this stage and rerun npm run setup." }
+  $previousPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    & node "$PSScriptRoot/run-command.mjs" --label $Label --timeout $Seconds -- $Executable @Arguments
+    $commandExit = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $previousPreference }
+  if ($commandExit -ne 0) { throw "$Label failed (exit $commandExit). Setup stopped; fix this stage and rerun npm run setup." }
+}
+function Get-ManifestHash([string]$File) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { return [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes((Join-Path $PWD $File)))) }
+  finally { $sha.Dispose() }
 }
 if (!(Test-Path .env)) {
   $bytes=New-Object byte[] 24; $rng=[Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $rng.Dispose(); $password= -join ($bytes | ForEach-Object { $_.ToString('x2') })
@@ -22,8 +32,8 @@ if (Test-Path $statePath) {
   $saved = Get-Content -Raw $statePath | ConvertFrom-Json
   foreach ($property in $saved.PSObject.Properties) { $state[$property.Name] = $property.Value }
 }
-$pythonHash = (Get-FileHash requirements.txt).Hash
-$nodeHash = (Get-FileHash package-lock.json).Hash + (Get-FileHash package.json).Hash
+$pythonHash = Get-ManifestHash 'requirements.txt'
+$nodeHash = (Get-ManifestHash 'package-lock.json') + (Get-ManifestHash 'package.json')
 if ($Reinstall -or $state['python'] -ne $pythonHash) {
   Invoke-SetupStep 'Installing Python dependencies' 180 '.venv/Scripts/python.exe' @('-m','pip','install','--disable-pip-version-check','--timeout','15','--retries','1','-r','requirements.txt')
   $state['python'] = $pythonHash
