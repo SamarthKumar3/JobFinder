@@ -16,6 +16,16 @@ export const resumeSchema = z.object({
   remainingGaps: z.array(z.string()),
 });
 export type ResumeContent = z.infer<typeof resumeSchema>;
+export type RenderedResume = {
+  text: string;
+  checks: {
+    readingOrder: boolean;
+    outsidePageWords: number;
+    missingParagraphs: number;
+    replacementCharacters: number;
+    orphanedHeading: boolean;
+  };
+};
 export type ResumeTemplate = {
   pages: number;
   cv: string;
@@ -90,7 +100,7 @@ export async function resumeTemplate(): Promise<ResumeTemplate> {
 export async function renderResume(
   content: ResumeContent,
   file: string,
-): Promise<string> {
+): Promise<RenderedResume> {
   validateResumeEdits(content, await resumeTemplate());
-  return (await resumeWorker("render", content, file)).text;
+  return resumeWorker("render", content, file);
 }

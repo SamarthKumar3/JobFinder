@@ -39,7 +39,10 @@ class ResumeLayoutTests(unittest.TestCase):
         self.payload = {"edits": [{"id": s["id"], "text": s["text"], "boldKeywords": ["Python", "FastAPI"]} for s in self.template["slots"]]}
 
     def test_preserves_original_pages_header_rules_bullets_and_clickable_links(self):
-        renderer.render(self.source, self.payload, self.output)
+        result = renderer.render(self.source, self.payload, self.output)
+        self.assertTrue(result["checks"]["readingOrder"])
+        self.assertEqual(result["checks"]["missingParagraphs"], 0)
+        self.assertLess(result["text"].index("Python engineer"), result["text"].index("WORK EXPERIENCE"))
         with fitz.open(self.source) as original, fitz.open(self.output) as output:
             self.assertEqual(len(original), len(output))
             self.assertEqual(original[0].rect, output[0].rect)
@@ -70,6 +73,18 @@ class ResumeLayoutTests(unittest.TestCase):
             self.payload["edits"][0]["text"] = "**Python** FastAPI"
             with self.assertRaisesRegex(ValueError, "Markdown"):
                 renderer.plan(source, self.payload)
+
+    def test_moves_a_stranded_project_heading_to_the_next_page(self):
+        with fitz.open(self.source) as doc:
+            doc[0].insert_text((44.72, 785), "PROJECT EXPERIENCE", fontsize=10.434)
+            doc[0].draw_line((44.72, 789), (551.53, 789))
+            doc[1].insert_text((44.72, 55), "Project One", fontsize=10.434)
+            doc.saveIncr()
+        result = renderer.render(self.source, self.payload, self.output)
+        self.assertFalse(result["checks"]["orphanedHeading"])
+        with fitz.open(self.output) as doc:
+            self.assertNotIn("PROJECT EXPERIENCE", doc[0].get_text())
+            self.assertTrue(doc[1].get_text().startswith("PROJECT EXPERIENCE\nProject One"))
 
 
 if __name__ == "__main__":

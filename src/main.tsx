@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import { evaluationDate } from "./date";
+import { ActionIcon } from "./action-icon";
 type Job = {
   id: string;
   title: string;
@@ -117,6 +118,73 @@ function ApplicationStatus({
     </div>
   );
 }
+type AtsResult = {
+  score: number | null;
+  issues: string[];
+  requirements?: {
+    requirement: string;
+    importance: string;
+    match: string;
+    evidence: string;
+  }[];
+  screeningRisks?: string[];
+};
+
+function AtsReport({ report }: { report: AtsResult }) {
+  return (
+    <div className="ats-report">
+      <div className="ats-summary">
+        <strong>ATS check</strong>
+        <span>
+          {report.score === null
+            ? "Match estimate unavailable"
+            : `Estimated match ${report.score}/100`}
+        </span>
+        <span>
+          {report.issues.length ? "Review PDF parsing" : "PDF parsing passed"}
+        </span>
+      </div>
+      {!!report.issues.length && (
+        <ul>
+          {report.issues.map((issue) => (
+            <li key={issue}>{issue}</li>
+          ))}
+        </ul>
+      )}
+      {!!report.screeningRisks?.length && (
+        <ul>
+          {report.screeningRisks.map((risk) => (
+            <li key={risk}>{risk}</li>
+          ))}
+        </ul>
+      )}
+      {!!report.requirements?.length && (
+        <details>
+          <summary>Requirement breakdown</summary>
+          <p>
+            The estimate uses resume evidence against this job description.
+            Required criteria count twice as much as preferred criteria. Partial
+            evidence earns half credit.
+          </p>
+          <dl>
+            {report.requirements.map((row, index) => (
+              <div key={index}>
+                <dt>
+                  {row.requirement}{" "}
+                  <span>
+                    · {row.importance} · {row.match}
+                  </span>
+                </dt>
+                <dd>{row.evidence}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function JobDetails({
   job,
   busy,
@@ -147,103 +215,114 @@ function JobDetails({
               ? `${Number(job.score).toFixed(1)} / 5`
               : "Awaiting evaluation"}
         </strong>
-        <button onClick={() => void onRefresh()} disabled={!!busy}>
-          Refresh result
+        <button
+          className="icon-button"
+          aria-label="Refresh result"
+          title="Refresh result"
+          onClick={() => void onRefresh()}
+          disabled={!!busy}
+        >
+          <ActionIcon name="refresh" />
         </button>
       </div>
-      <ApplicationStatus
-        id={job.id}
-        value={job.application_status}
-        disabled={!!busy}
-        onChange={(id, status) =>
-          void onAction("application-status", async () => {
-            await api(`/jobs/${id}/application-status`, { status });
-          })
-        }
-      />
-      <a
-        className="applylink"
-        href={job.apply_url}
-        target="_blank"
-        rel="noopener noreferrer"
+      <div
+        className="detail-actions"
+        aria-label="Application actions"
+        role="group"
       >
-        Open application ↗
-      </a>
+        <ApplicationStatus
+          id={job.id}
+          value={job.application_status}
+          disabled={!!busy}
+          onChange={(id, status) =>
+            void onAction("application-status", async () => {
+              await api(`/jobs/${id}/application-status`, { status });
+            })
+          }
+        />
+        <a
+          className="icon-button"
+          aria-label="Open application"
+          title="Open application"
+          href={job.apply_url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <ActionIcon name="external" />
+        </a>
+      </div>
       {job.error && <p className="alert">{job.error}</p>}
-      {job.state === "evaluated" && job.evaluation && (
-        <>
-          <h3>Career Ops evaluation</h3>
-          <p>{job.evaluation.summary}</p>
-          <p>Evidence confidence: {job.evaluation.confidence}</p>
-          {[
-            ["Strengths", job.evaluation.strengths],
-            ["Gaps to verify", job.evaluation.gaps],
-            ["Blockers", job.evaluation.blockers],
-          ].map(
-            ([label, items]: any) =>
-              items?.length > 0 && (
-                <section key={label}>
-                  <h4>{label}</h4>
-                  <ul>
-                    {items.map((s: string, i: number) => (
-                      <li key={i}>{s}</li>
-                    ))}
-                  </ul>
-                </section>
-              ),
-          )}
-          <details>
-            <summary>Full evaluation report</summary>
-            <pre>{job.evaluation.report}</pre>
-          </details>
-        </>
-      )}
       {job.state === "evaluated" && Number(job.score) >= 2 && (
         <section className="artifactbox">
-          <h3>Application documents</h3>
-          <div className="actions">
-            {[
-              ["resume", "Tailor resume (PDF)"],
-              ["cover", "Create cover letter (Word)"],
-            ].map(([kind, label]) => (
-              <button
-                key={kind}
-                className={kind === "resume" ? "primary" : ""}
-                disabled={
-                  !!busy ||
-                  job.tasks?.some(
-                    (t) =>
-                      t.kind === kind &&
-                      ["queued", "running"].includes(t.state),
-                  )
-                }
-                onClick={() =>
-                  void onAction(kind, async () => {
-                    await api(`/jobs/${job.id}/artifacts`, { kind });
-                  })
-                }
-              >
-                {label}
-              </button>
-            ))}
+          <div className="document-head">
+            <h3>Application documents</h3>
+            <div className="actions">
+              {[
+                ["resume", "Tailor resume (PDF)"],
+                ["cover", "Create cover letter (Word)"],
+              ].map(([kind, label]) => (
+                <button
+                  key={kind}
+                  className="icon-button"
+                  title={label}
+                  aria-label={label}
+                  disabled={
+                    !!busy ||
+                    job.tasks?.some(
+                      (t) =>
+                        t.kind === kind &&
+                        ["queued", "running"].includes(t.state),
+                    )
+                  }
+                  onClick={() =>
+                    void onAction(kind, async () => {
+                      await api(`/jobs/${job.id}/artifacts`, { kind });
+                    })
+                  }
+                >
+                  <ActionIcon name={kind === "resume" ? "resume" : "cover"} />
+                </button>
+              ))}
+            </div>
           </div>
           {job.tasks?.map((t) => (
             <div className="task" key={t.id}>
-              <strong>
-                {t.kind === "resume" ? "Tailored resume" : "Cover letter"}
-              </strong>{" "}
-              · {t.state}
+              <div className="task-heading">
+                <strong>
+                  {t.kind === "resume" ? "Tailored resume" : "Cover letter"}
+                </strong>{" "}
+                <span>{t.state}</span>
+                {t.result && (
+                  <a
+                    className="icon-button"
+                    href={t.result.download_url}
+                    aria-label={
+                      t.kind === "resume"
+                        ? "Download PDF resume"
+                        : "Download Word cover letter"
+                    }
+                    title={
+                      t.kind === "resume"
+                        ? "Download PDF resume"
+                        : "Download Word cover letter"
+                    }
+                  >
+                    <ActionIcon name="download" />
+                  </a>
+                )}
+              </div>
               {t.error && <p className="alert">{t.error}</p>}
               {t.result && (
                 <>
-                  <p>
-                    <a href={t.result.download_url}>
-                      Download{" "}
-                      {t.kind === "resume" ? "PDF resume" : "Word cover letter"}
-                    </a>
-                    {t.result.tailoredEvaluation?.score != null &&
-                      ` · New score: ${t.result.tailoredEvaluation.score.toFixed(1)} / 5`}
-                  </p>
+                  {t.result.atsCheck && (
+                    <AtsReport report={t.result.atsCheck} />
+                  )}
+                  {t.result.tailoredEvaluation?.score != null && (
+                    <p>
+                      Career Ops fit ·{" "}
+                      {t.result.tailoredEvaluation.score.toFixed(1)} / 5
+                    </p>
+                  )}
                   {t.result.remainingGaps?.length > 0 && (
                     <p>Remaining gaps: {t.result.remainingGaps.join("; ")}</p>
                   )}
@@ -256,6 +335,39 @@ function JobDetails({
           ))}
         </section>
       )}
+      {job.state === "evaluated" && job.evaluation && (
+        <>
+          <h3>Career Ops evaluation</h3>
+          <p>{job.evaluation.summary}</p>
+          <p className="evaluation-confidence">
+            Evidence confidence · {job.evaluation.confidence}
+          </p>
+          <details className="assessment-details">
+            <summary>Strengths, gaps and blockers</summary>
+            {[
+              ["Strengths", job.evaluation.strengths],
+              ["Gaps to verify", job.evaluation.gaps],
+              ["Blockers", job.evaluation.blockers],
+            ].map(
+              ([label, items]: any) =>
+                items?.length > 0 && (
+                  <section key={label}>
+                    <h4>{label}</h4>
+                    <ul>
+                      {items.map((s: string, i: number) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  </section>
+                ),
+            )}
+          </details>
+          <details>
+            <summary>Full evaluation report</summary>
+            <pre>{job.evaluation.report}</pre>
+          </details>
+        </>
+      )}
       {job.decision === "review" && (
         <section>
           <label>
@@ -267,6 +379,9 @@ function JobDetails({
             />
           </label>
           <button
+            className="icon-button"
+            aria-label="Save answer and queue evaluation"
+            title="Save answer and queue evaluation"
             disabled={!!busy || confirmation.trim().length < 3}
             onClick={() =>
               void onAction("confirm", async () => {
@@ -275,12 +390,15 @@ function JobDetails({
               })
             }
           >
-            Save answer and queue evaluation
+            <ActionIcon name="send" />
           </button>
         </section>
       )}
       {job.state === "error" && (
         <button
+          className="icon-button"
+          aria-label="Retry evaluation"
+          title="Retry evaluation"
           disabled={!!busy}
           onClick={() =>
             void onAction("retry", async () => {
@@ -288,7 +406,7 @@ function JobDetails({
             })
           }
         >
-          Retry evaluation
+          <ActionIcon name="refresh" />
         </button>
       )}
       <h3>Job description</h3>
@@ -991,13 +1109,15 @@ function App() {
                 <h2 id="job-title">{selected.title}</h2>
               </div>
               <button
+                className="icon-button"
                 aria-label="Close job details"
+                title="Close job details"
                 onClick={() => {
                   modal.current?.close();
                   setSelected(null);
                 }}
               >
-                Close
+                <ActionIcon name="close" />
               </button>
             </div>
             <JobDetails

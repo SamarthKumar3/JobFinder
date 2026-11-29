@@ -8,6 +8,7 @@ import { pool } from "./db";
 import { draft, draftResume, evaluate, type documentSchema } from "./ai";
 import { renderResume, type ResumeContent } from "./resume";
 import { artifactName } from "./artifact-name";
+import { checkResumeForAts } from "./ats";
 export async function renderDocument(
   kind: "resume" | "cover",
   content: z.infer<typeof documentSchema> | ResumeContent,
@@ -106,18 +107,27 @@ export async function drainArtifacts() {
           const dir = path.join(DATA, "artifacts", task.id);
           await fs.mkdir(dir, { recursive: true });
           const filename = artifactName(kind, job.company, job.title);
-          const renderedText = await renderDocument(
-            kind,
-            content,
-            path.join(dir, filename),
-          );
+          const file = path.join(dir, filename);
+          const rendered = await renderDocument(kind, content, file);
           // Retain structured edits for faithful re-rendering without another AI call.
           await fs.writeFile(
             path.join(dir, `${task.id}.json`),
             JSON.stringify(content),
           );
-          const tailoredEvaluation =
-            kind === "resume" ? await evaluate(job, renderedText) : null;
+          const atsCheck = rendered
+            ? await checkResumeForAts(file, rendered, job.description)
+            : null;
+          const tailoredEvaluation = rendered
+            ? await evaluate(job, rendered.text, { timeout: 120000 }).catch(
+                (error) => {
+                  console.error(
+                    "Tailored Career Ops evaluation failed:",
+                    error.message,
+                  );
+                  return null;
+                },
+              )
+            : null;
           await client.query(
             `UPDATE tasks SET state='completed',result=$2,finished_at=now() WHERE id=$1`,
             [
@@ -129,6 +139,7 @@ export async function drainArtifacts() {
                 changes: content.changes,
                 remainingGaps: content.remainingGaps,
                 tailoredEvaluation,
+                atsCheck,
                 originalScore: job.score,
                 contentHash: job.content_hash,
                 reviewRequired: true,
