@@ -1010,7 +1010,7 @@ function App() {
                         </a>
                         <p>{s.company}</p>
                         {s.application_status === "applied" && (
-                          <span className="applied-label">Applied</span>
+                          <span className="visually-hidden">Applied</span>
                         )}
                       </td>
                       <td>
@@ -1137,7 +1137,7 @@ function App() {
                           <strong>{j.title}</strong>
                           <span className="company">{j.company}</span>
                           {j.application_status === "applied" && (
-                            <span className="applied-label">Applied</span>
+                            <span className="visually-hidden">Applied</span>
                           )}
                         </td>
                         <td>{j.location || "Not specified"}</td>
