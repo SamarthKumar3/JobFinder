@@ -75,21 +75,46 @@ export function filterClause(tab: string) {
   return clauses[tab];
 }
 
-export function recency(
-  metadata: Record<string, any>,
-  now = Date.now(),
-): "fresh" | "old" | "unknown" {
-  const raw =
+function postingDate(metadata: Record<string, unknown>) {
+  return (
     metadata.posted_at ??
     metadata.postedAt ??
     metadata.datePosted ??
     metadata.publishedAt ??
-    metadata.createdAt;
-  if (raw == null || raw === "") return "unknown";
+    metadata.createdAt
+  );
+}
+
+function postingTime(raw: unknown) {
   // Date-only values do not prove an exact rolling 24-hour age.
-  if (typeof raw === "string" && !/[T ]\d{2}:\d{2}/.test(raw)) return "unknown";
-  const stamp =
-    typeof raw === "number" ? (raw < 1e12 ? raw * 1000 : raw) : Date.parse(raw);
+  if (typeof raw === "number") return raw < 1e12 ? raw * 1000 : raw;
+  return typeof raw === "string" && /[T ]\d{2}:\d{2}/.test(raw)
+    ? Date.parse(raw)
+    : NaN;
+}
+
+export function postedBeforeWeek(
+  metadata: Record<string, unknown>,
+  now: number,
+) {
+  const raw = postingDate(metadata) ?? metadata.date_posted;
+  const cutoff = now - 7 * 86400000;
+  if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    // Keep a date-only posting until the entire reported day is outside the window.
+    const endOfDay = Date.parse(`${raw}T23:59:59.999Z`);
+    return (
+      endOfDay < cutoff && new Date(endOfDay).toISOString().startsWith(raw)
+    );
+  }
+  const timestamp = postingTime(raw);
+  return Number.isFinite(timestamp) && timestamp < cutoff;
+}
+
+export function recency(
+  metadata: Record<string, unknown>,
+  now = Date.now(),
+): "fresh" | "old" | "unknown" {
+  const stamp = postingTime(postingDate(metadata));
   if (!Number.isFinite(stamp) || stamp > now) return "unknown";
   return stamp >= now - 86400000 ? "fresh" : "old";
 }

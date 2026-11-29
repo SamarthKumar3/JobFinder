@@ -6,5 +6,8 @@ $ErrorActionPreference='Continue'
 $dockerExit=$LASTEXITCODE
 $ErrorActionPreference='Stop'
 if($dockerExit){throw 'PostgreSQL startup failed'}
-& node node_modules/tsx/dist/cli.mjs server/index.ts >> data/logs/server.log 2>&1
-exit $LASTEXITCODE
+$ErrorActionPreference='Continue'
+& node --import tsx server/index.ts >> data/logs/server.log 2>&1
+$serverExit=$LASTEXITCODE
+Add-Content data/logs/server.log "Dashboard exited at $(Get-Date -Format o) with code $serverExit"
+exit $serverExit

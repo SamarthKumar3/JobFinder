@@ -385,7 +385,7 @@ function App() {
   useEffect(() => {
     if (selected) modal.current?.showModal();
   }, [selected?.id]);
-  async function refresh() {
+  async function refresh(resetPage = false) {
     setBusy("refresh");
     setError("");
     try {
@@ -395,7 +395,9 @@ function App() {
           ? api(`/runs?offset=${offset}`)
           : tab === "url"
             ? Promise.resolve(null)
-            : api(`/jobs?${query}`),
+            : api(
+                `/jobs?${resetPage ? new URLSearchParams({ tab, q, company, role, location, offset: "0" }) : query}`,
+              ),
         api("/submissions"),
       ]);
       setStatus(s);
@@ -406,6 +408,7 @@ function App() {
       setSubmissions(u.submissions);
       const current = u.submissions.find((x: any) => x.id === activeSubmission);
       if (current?.job_id) setManualJob(await api(`/jobs/${current.job_id}`));
+      else if (resetPage) setManualJob(null);
       else if (manualJob) setManualJob(await api(`/jobs/${manualJob.id}`));
       if (selected) setSelected(await api(`/jobs/${selected.id}`));
     } catch (e) {
@@ -415,12 +418,17 @@ function App() {
       setLoading(false);
     }
   }
-  async function action(key: string, fn: () => Promise<void>) {
+  async function action(
+    key: string,
+    fn: () => Promise<void>,
+    resetPage = false,
+  ) {
     setBusy(key);
     setError("");
     try {
       await fn();
-      await refresh();
+      if (resetPage && tab !== "history") setOffset(0);
+      await refresh(resetPage);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -471,6 +479,29 @@ function App() {
           <button disabled={!!busy} onClick={() => void refresh()}>
             {busy === "refresh" ? "Refreshing…" : "Refresh"}
           </button>
+          {tab !== "history" && (
+            <button
+              disabled={!!busy}
+              onClick={() =>
+                void action(
+                  "archive",
+                  async () => {
+                    const { archived } = await api("/jobs/archive-old", {});
+                    setNotice(
+                      archived
+                        ? `Archived ${archived} ${archived === 1 ? "job" : "jobs"}.`
+                        : "No jobs older than 7 days to archive.",
+                    );
+                  },
+                  true,
+                )
+              }
+            >
+              {busy === "archive"
+                ? "Archiving…"
+                : "Archive jobs older than 7 days"}
+            </button>
+          )}
           <button
             className="primary"
             disabled={!!busy || running}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { filterClause } from "./domain";
+import { filterClause, postedBeforeWeek } from "./domain";
 import { pool } from "./db";
 export const querySchema = z.object({
   tab: z.enum(["all", "apply", "rejected", "pending"]).default("apply"),
@@ -10,13 +10,39 @@ export const querySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 export type JobQuery = z.infer<typeof querySchema>;
+export const visibleJobs =
+  "archived_at IS NULL AND (state <> 'filtered' OR application_status IS NOT NULL)";
+
+export async function archiveOldJobs(now = Date.now()) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      "SELECT id,metadata FROM jobs WHERE archived_at IS NULL ORDER BY id FOR UPDATE",
+    );
+    const ids = rows
+      .filter((job) => postedBeforeWeek(job.metadata, now))
+      .map((job) => job.id);
+    const result = await client.query(
+      "UPDATE jobs SET archived_at=now() WHERE id=ANY($1::uuid[])",
+      [ids],
+    );
+    await client.query("COMMIT");
+    return result.rowCount ?? 0;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 export function jobWhere(
   query: JobQuery,
   omit?: "company" | "role" | "location",
 ) {
   const values: unknown[] = [`%${query.q}%`];
   const parts = [
-    `(state <> 'filtered' OR application_status IS NOT NULL)`,
+    `(${visibleJobs})`,
     `(${filterClause(query.tab)})`,
     `(title ILIKE $1 OR company ILIKE $1 OR location ILIKE $1)`,
   ];

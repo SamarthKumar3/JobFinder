@@ -39,6 +39,7 @@ export async function migrate() {
     ALTER TABLE jobs ADD COLUMN IF NOT EXISTS locations text[] NOT NULL DEFAULT '{}';
     ALTER TABLE jobs ADD COLUMN IF NOT EXISTS manual boolean NOT NULL DEFAULT false;
     ALTER TABLE jobs ADD COLUMN IF NOT EXISTS screening jsonb;
+    ALTER TABLE jobs ADD COLUMN IF NOT EXISTS archived_at timestamptz;
     ALTER TABLE jobs ADD COLUMN IF NOT EXISTS application_status text CHECK(application_status IN ('applied','did_not_apply'));
     ALTER TABLE jobs ADD COLUMN IF NOT EXISTS application_status_updated_at timestamptz;
     UPDATE jobs j SET evaluated_at=(SELECT max(e.created_at) FROM evaluations e WHERE e.job_id=j.id AND e.content_hash=j.content_hash)

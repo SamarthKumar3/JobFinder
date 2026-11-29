@@ -294,7 +294,7 @@ export async function runWorkflow(trigger = "manual") {
     await phase("Screening queued jobs");
     const rows = (
       await client.query(
-        `SELECT * FROM jobs WHERE manual=false AND application_status IS NULL AND (state='pending' OR (state='error' AND attempts<3)) ORDER BY created_at DESC LIMIT 1000`,
+        `SELECT * FROM jobs WHERE archived_at IS NULL AND manual=false AND application_status IS NULL AND (state='pending' OR (state='error' AND attempts<3)) ORDER BY created_at DESC LIMIT 1000`,
       )
     ).rows;
     const eligible: any[] = [];

@@ -15,7 +15,12 @@ import {
   reconcileWorkflowRuns,
   rescreenStoredJobs,
 } from "./workflow";
-import { listJobs, querySchema } from "./jobs-query";
+import {
+  archiveOldJobs,
+  listJobs,
+  querySchema,
+  visibleJobs,
+} from "./jobs-query";
 import { createSubmission, drainSubmissions } from "./submissions";
 import { drainArtifacts } from "./documents";
 import { artifactName } from "./artifact-name";
@@ -57,11 +62,11 @@ app.get("/api/health", async (_req, res) => {
 app.get("/api/status", async (_req, res) => {
   await reconcileWorkflowRuns();
   const counts = (
-    await pool.query(`SELECT count(*) FILTER(WHERE state<>'filtered' OR application_status IS NOT NULL)::int AS all,
-    count(*) FILTER(WHERE state='filtered')::int AS filtered,
-    count(*) FILTER(WHERE (state<>'filtered' OR application_status IS NOT NULL) AND (${filterClause("apply")}))::int AS apply,
-    count(*) FILTER(WHERE (state<>'filtered' OR application_status IS NOT NULL) AND (${filterClause("rejected")}))::int AS rejected,
-    count(*) FILTER(WHERE (state<>'filtered' OR application_status IS NOT NULL) AND (${filterClause("pending")}))::int AS pending FROM jobs`)
+    await pool.query(`SELECT count(*) FILTER(WHERE ${visibleJobs})::int AS all,
+    count(*) FILTER(WHERE archived_at IS NULL AND state='filtered')::int AS filtered,
+    count(*) FILTER(WHERE ${visibleJobs} AND (${filterClause("apply")}))::int AS apply,
+    count(*) FILTER(WHERE ${visibleJobs} AND (${filterClause("rejected")}))::int AS rejected,
+    count(*) FILTER(WHERE ${visibleJobs} AND (${filterClause("pending")}))::int AS pending FROM jobs`)
   ).rows[0];
   const runs = (
     await pool.query("SELECT * FROM runs ORDER BY started_at DESC LIMIT 8")
@@ -77,6 +82,9 @@ app.get("/api/status", async (_req, res) => {
 });
 app.get("/api/jobs", async (req, res) => {
   res.json(await listJobs(querySchema.parse(req.query)));
+});
+app.post("/api/jobs/archive-old", async (_req, res) => {
+  res.json({ archived: await archiveOldJobs() });
 });
 app.get("/api/runs", async (req, res) => {
   const offset = z.coerce
@@ -97,7 +105,7 @@ app.get("/api/submissions", async (_req, res) => {
   res.json({
     submissions: (
       await pool.query(
-        `SELECT s.id,s.url,s.state,s.job_id,s.error,s.created_at,s.finished_at,j.title,j.company,j.score,j.evaluated_at,j.application_status FROM submissions s LEFT JOIN jobs j ON j.id=s.job_id ORDER BY j.evaluated_at DESC NULLS LAST,s.created_at DESC,s.id LIMIT 50`,
+        `SELECT s.id,s.url,s.state,s.job_id,s.error,s.created_at,s.finished_at,j.title,j.company,j.score,j.evaluated_at,j.application_status FROM submissions s LEFT JOIN jobs j ON j.id=s.job_id WHERE j.archived_at IS NULL ORDER BY j.evaluated_at DESC NULLS LAST,s.created_at DESC,s.id LIMIT 50`,
       )
     ).rows,
   });

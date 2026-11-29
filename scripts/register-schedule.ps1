@@ -10,6 +10,9 @@ $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdenti
 Register-ScheduledTask -TaskName 'JobFinder Daily 9AM' -Action $daily -Trigger $trigger -Settings $settings -Principal $principal -Description 'Collect and score jobs daily at 09:00 Asia/Kolkata; catch up after missed starts.' -Force | Out-Null
 $serve=New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$taskRoot\scripts\serve.ps1`"" -WorkingDirectory $taskRoot
 $logon=New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
+# Recheck every five minutes while signed in, even after a task interruption
+# that Windows does not treat as a restartable failure. IgnoreNew keeps one server.
+$recovery=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $serveSettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName 'JobFinder Dashboard' -Action $serve -Trigger $logon -Settings $serveSettings -Principal $principal -Description 'Local JobFinder dashboard at login, using the existing PostgreSQL Docker image.' -Force | Out-Null
+Register-ScheduledTask -TaskName 'JobFinder Dashboard' -Action $serve -Trigger @($logon,$recovery) -Settings $serveSettings -Principal $principal -Description 'Local JobFinder dashboard at login with automatic recovery.' -Force | Out-Null
 Write-Host 'Registered daily 09:00 workflow and dashboard at logon. The Windows user must be logged in for Codex authentication.'

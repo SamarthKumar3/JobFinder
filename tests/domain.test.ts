@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   canonicalUrl,
   recency,
+  postedBeforeWeek,
   decision,
   evaluationSchema,
   filterClause,
@@ -18,6 +19,25 @@ const base = {
   confidence: "medium" as const,
   report: "Report",
 };
+test("archive uses posting age and keeps the cutoff day when the time is unknown", () => {
+  const now = Date.parse("2026-11-29T13:00:00Z");
+  assert.equal(
+    postedBeforeWeek({ posted_at: "2026-11-22T12:59:59Z" }, now),
+    true,
+  );
+  assert.equal(
+    postedBeforeWeek({ posted_at: "2026-11-22T13:00:00Z" }, now),
+    false,
+  );
+  assert.equal(
+    postedBeforeWeek({ postedAt: now / 1000 - 8 * 86400 }, now),
+    true,
+  );
+  assert.equal(postedBeforeWeek({ date_posted: "2026-11-21" }, now), true);
+  assert.equal(postedBeforeWeek({ datePosted: "2026-11-22" }, now), false);
+  assert.equal(postedBeforeWeek({ datePosted: "2026-02-30" }, now), false);
+  assert.equal(postedBeforeWeek({ evaluated_at: "2026-10-01" }, now), false);
+});
 test("strict apply threshold and blockers", () => {
   assert.equal(decision(base), "rejected");
   assert.equal(decision({ ...base, score: 4.01 }), "apply");
