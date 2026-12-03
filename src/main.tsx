@@ -23,13 +23,17 @@ type Job = {
   evaluated_at?: string | null;
   application_status?: "applied" | "did_not_apply" | null;
   salary?: {
+    title: string;
+    location: string;
     minLpa: number;
     maxLpa: number;
-    samples: number;
-    experience?: string;
+    samples?: number | null;
+    experience?: string | null;
     source: string;
+    sourceUrl?: string;
     checkedAt: string;
   } | null;
+  salarySearchUrl?: string;
 };
 type Filters = {
   company: { value: string; count: number }[];
@@ -1145,20 +1149,47 @@ function App() {
                           {j.salary ? (
                             <>
                               <strong>
-                                ₹{j.salary.minLpa}–{j.salary.maxLpa} LPA
+                                {j.salary.sourceUrl ? (
+                                  <a
+                                    href={j.salary.sourceUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    onClick={(event) => event.stopPropagation()}
+                                    title={`View salary data on ${j.salary.source}`}
+                                  >
+                                    ₹{j.salary.minLpa}–{j.salary.maxLpa} LPA
+                                  </a>
+                                ) : (
+                                  <>
+                                    ₹{j.salary.minLpa}–{j.salary.maxLpa} LPA
+                                  </>
+                                )}
                               </strong>
                               <small>
-                                {j.salary.samples}{" "}
-                                {j.salary.samples === 1 ? "report" : "reports"}
-                                {j.salary.experience
-                                  ? ` · ${j.salary.experience}`
-                                  : ""}
+                                {[
+                                  j.salary.location,
+                                  j.salary.title.toLowerCase() !==
+                                    j.title.toLowerCase() && j.salary.title,
+                                  j.salary.samples &&
+                                    `${j.salary.samples} ${j.salary.samples === 1 ? "report" : "reports"}`,
+                                  j.salary.experience,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               </small>
                             </>
+                          ) : j.salarySearchUrl ? (
+                            <a
+                              href={j.salarySearchUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(event) => event.stopPropagation()}
+                              title={`Google salary search for ${j.title} at ${j.company}`}
+                            >
+                              Search salary
+                            </a>
                           ) : (
-                            <span title="No AmbitionBox estimate for this job">
-                              —
-                            </span>
+                            "—"
                           )}
                         </td>
                         <td>

@@ -19,6 +19,7 @@ import { evaluate, resumeText } from "./ai";
 import { CodexUnavailable } from "./codex-cli";
 import { screenJob, normalizedLocations } from "./screening";
 import { canStartEvaluation, EVALUATION_TIMEOUT_MS } from "./workflow-budget";
+import { enrichSalaries } from "./salary-search";
 export const WORKFLOW_LOCK = 7284519;
 export async function ingest(raw: unknown, manual = false) {
   const j = jobSchema.parse(raw),
@@ -325,6 +326,20 @@ export async function runWorkflow(trigger = "manual") {
       Math.min(100, Number(process.env.MAX_EVALUATIONS_PER_RUN) || 30),
     );
     const cv = eligible.length ? await resumeText() : "";
+    const salarySignal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(
+        Math.max(1, Math.min(150000, deadline - Date.now() - 5000)),
+      ),
+    ]);
+    const salarySearch = enrichSalaries(eligible, salarySignal).catch(
+      (error: unknown) => {
+        console.warn(
+          "Salary lookup deferred:",
+          error instanceof Error ? error.name : "search failed",
+        );
+      },
+    );
     let attempted = 0;
     let scoredFromScan = 0;
     for (const [index, job] of eligible.slice(0, limit).entries()) {
@@ -374,6 +389,7 @@ export async function runWorkflow(trigger = "manual") {
       errors.push(
         `Evaluation limit reached: ${eligible.length - limit} jobs remain queued.`,
       );
+    await salarySearch;
     await phase("Finished");
     await client.query(
       `UPDATE runs SET state=$2,evaluation_counts=$3,finished_at=now(),updated_at=now() WHERE id=$1`,
@@ -401,6 +417,7 @@ export async function runWorkflow(trigger = "manual") {
       );
     throw e;
   } finally {
+    controller.abort();
     clearTimeout(timer);
     client.off("error", onConnectionError);
     try {

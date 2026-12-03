@@ -207,7 +207,10 @@ input {
 .salary-cell strong {
   white-space: nowrap;
 }
-.salary-cell small,
+.salary-cell small {
+  display: block;
+  color: var(--muted);
+}
 .run-breakdown {
   display: block;
   color: var(--muted);

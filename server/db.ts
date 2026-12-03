@@ -32,6 +32,9 @@ export async function migrate() {
       discovered integer NOT NULL DEFAULT 0, evaluated integer NOT NULL DEFAULT 0,
       errors jsonb NOT NULL DEFAULT '[]', started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz
     );
+    CREATE TABLE IF NOT EXISTS salary_searches (
+      lookup_key text PRIMARY KEY, estimate jsonb, checked_at timestamptz NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS tasks (
       id uuid PRIMARY KEY, job_id uuid REFERENCES jobs(id), kind text NOT NULL, state text NOT NULL DEFAULT 'queued',
       result jsonb, error text, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz
