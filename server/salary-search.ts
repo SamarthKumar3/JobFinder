@@ -83,6 +83,29 @@ export async function enrichSalaries(jobs: SalaryJob[], parent?: AbortSignal) {
   const deadline = AbortSignal.timeout(150000);
   const signal = parent ? AbortSignal.any([parent, deadline]) : deadline;
   const apiKey = process.env.SERPER_API_KEY?.trim();
+  const batchSize = apiKey ? 10 : 3;
+  const batches = Array.from(
+    { length: Math.ceil(pending.length / batchSize) },
+    (_, index) => pending.slice(index * batchSize, (index + 1) * batchSize),
+  );
+  const outcomes = await Promise.allSettled(
+    batches.map((batch) => searchBatch(batch, apiKey, signal)),
+  );
+  const successes = outcomes.filter(
+    (outcome) => outcome.status === "fulfilled",
+  );
+  if (!successes.length)
+    throw outcomes.find((outcome) => outcome.status === "rejected")?.reason;
+  if (successes.length < outcomes.length)
+    console.warn("Some salary lookups were deferred after a search failure.");
+  return successes.reduce((count, outcome) => count + outcome.value, 0);
+}
+
+async function searchBatch(
+  pending: [string, SalaryJob][],
+  apiKey: string | undefined,
+  signal: AbortSignal,
+) {
   const queries = await Promise.all(
     pending.map(async ([, job], index) => {
       const query = salaryQuery(job);
@@ -101,10 +124,10 @@ export async function enrichSalaries(jobs: SalaryJob[], parent?: AbortSignal) {
   );
   const { results } = await ask(
     response,
-    `Find an employee-reported INR annual salary range for each job using ${apiKey ? "only the supplied Google search result snippets" : "live web search with the supplied query"}.
+    `Find an employee-reported INR annual salary range for each job using ${apiKey ? "only the supplied Google search result snippets" : "live web search with the supplied query. Start with one search query per job"}.
 Prefer an exact employer and role on AmbitionBox, then Indeed, Glassdoor, or Levels.fyi. Prefer the requested city or state; an explicitly sourced India-wide range is acceptable when the local range is unavailable. Return the actual published role title and geographic scope. A closely related role at the same employer is acceptable only if the source does not give a range for the precise role. Never use a different employer, a different city or country, a job ad, or a standalone average. Use two explicitly sourced range endpoints from the same page, expressed in lakhs per year (annual rupees / 100000). Use the direct source URL, not the search URL. Only include sample count and experience when the source states them. Return null for any job without traceable evidence.`,
     queries,
-    { webSearch: !apiKey, signal, timeout: 145000 },
+    { webSearch: !apiKey, signal, timeout: 95000 },
   );
   let populated = 0;
   for (const [index, [key, job]] of pending.entries()) {

@@ -50,7 +50,9 @@ export async function ask<T extends z.ZodType>(
     try {
       await runCodex(
         [
-          ...(options.webSearch ? ["--search"] : []),
+          ...(options.webSearch
+            ? ["--search", "-c", 'model_reasoning_effort="low"']
+            : []),
           "exec",
           "--ephemeral",
           "--skip-git-repo-check",
