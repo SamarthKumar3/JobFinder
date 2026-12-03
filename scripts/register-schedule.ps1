@@ -2,20 +2,17 @@ $ErrorActionPreference='Stop'
 $taskRoot=Split-Path $PSScriptRoot -Parent
 $windowsZone=(Get-TimeZone).Id
 if($windowsZone -ne 'India Standard Time') { throw 'Daily Windows task requires India Standard Time. The application cron still uses Asia/Kolkata; adjust the Windows trigger to match your system timezone.' }
-$scriptHost=Join-Path $env:SystemRoot 'System32\wscript.exe'
-function New-JobFinderAction([string]$mode) {
-  New-ScheduledTaskAction -Execute $scriptHost -Argument "//B //E:JScript `"$PSScriptRoot\run-hidden.js`" $mode" -WorkingDirectory $taskRoot
+$powershell=(Get-Command powershell.exe).Source
+function New-JobFinderAction([string]$scriptName) {
+  New-ScheduledTaskAction -Execute $powershell -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\$scriptName`"" -WorkingDirectory $taskRoot
 }
-$daily=New-JobFinderAction 'workflow'
+$daily=New-JobFinderAction 'run-workflow.ps1'
 $trigger=New-ScheduledTaskTrigger -Daily -At '09:00'
 $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 8)
 $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName 'JobFinder Daily 9AM' -Action $daily -Trigger $trigger -Settings $settings -Principal $principal -Description 'Collect and score jobs daily at 09:00 Asia/Kolkata; catch up after missed starts.' -Force | Out-Null
-$serve=New-JobFinderAction 'dashboard'
+$serve=New-JobFinderAction 'serve.ps1'
 $logon=New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
-# Recheck every five minutes while signed in, even after a task interruption
-# that Windows does not treat as a restartable failure. IgnoreNew keeps one server.
-$recovery=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $serveSettings=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName 'JobFinder Dashboard' -Action $serve -Trigger @($logon,$recovery) -Settings $serveSettings -Principal $principal -Description 'Local JobFinder dashboard at login with automatic recovery.' -Force | Out-Null
+Register-ScheduledTask -TaskName 'JobFinder Dashboard' -Action $serve -Trigger $logon -Settings $serveSettings -Principal $principal -Description 'Local JobFinder dashboard at login with restart on failure.' -Force | Out-Null
 Write-Host 'Registered daily 09:00 workflow and dashboard at logon. The Windows user must be logged in for Codex authentication.'

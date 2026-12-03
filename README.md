@@ -56,9 +56,9 @@ Generated factual paragraphs include source evidence; resume evidence is checked
 The server cron runs at **09:00 Asia/Kolkata**. `scripts/register-schedule.ps1` also registers:
 
 - `JobFinder Daily 9AM`: Windows daily task invoking `run-workflow.ps1`, starts PostgreSQL if necessary, catches missed starts when Windows resumes and requests wake.
-- `JobFinder Dashboard`: starts the dashboard at user logon, restarts it after failures, and checks for a stopped instance every five minutes. The recovery check does not run a job scan.
+- `JobFinder Dashboard`: starts the dashboard at user logon and retries after failures.
 
-Both tasks use Windows Script Host to launch their PowerShell scripts without opening a console window. Rerun `scripts/register-schedule.ps1` to refresh existing task definitions after updating the launchers.
+Both tasks request a hidden, noninteractive PowerShell window and check PostgreSQL in that same PowerShell process. Rerun `scripts/register-schedule.ps1` to refresh existing task definitions after updating the launchers.
 
 The workflow uses a PostgreSQL advisory lock to prevent concurrent runs. Scheduled invocations are limited to one per India calendar day, so the Windows task and embedded cron do not double-run. Manual runs can be requested at any time. Artifact requests are durable PostgreSQL tasks with a separate worker lock and restart recovery.
 
