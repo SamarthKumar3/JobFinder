@@ -2,13 +2,16 @@ $ErrorActionPreference='Stop'
 $taskRoot=Split-Path $PSScriptRoot -Parent
 $windowsZone=(Get-TimeZone).Id
 if($windowsZone -ne 'India Standard Time') { throw 'Daily Windows task requires India Standard Time. The application cron still uses Asia/Kolkata; adjust the Windows trigger to match your system timezone.' }
-$ps=(Get-Command powershell.exe).Source
-$daily=New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$taskRoot\scripts\run-workflow.ps1`"" -WorkingDirectory $taskRoot
+$scriptHost=Join-Path $env:SystemRoot 'System32\wscript.exe'
+function New-JobFinderAction([string]$mode) {
+  New-ScheduledTaskAction -Execute $scriptHost -Argument "//B //E:JScript `"$PSScriptRoot\run-hidden.js`" $mode" -WorkingDirectory $taskRoot
+}
+$daily=New-JobFinderAction 'workflow'
 $trigger=New-ScheduledTaskTrigger -Daily -At '09:00'
 $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 8)
 $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName 'JobFinder Daily 9AM' -Action $daily -Trigger $trigger -Settings $settings -Principal $principal -Description 'Collect and score jobs daily at 09:00 Asia/Kolkata; catch up after missed starts.' -Force | Out-Null
-$serve=New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$taskRoot\scripts\serve.ps1`"" -WorkingDirectory $taskRoot
+$serve=New-JobFinderAction 'dashboard'
 $logon=New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
 # Recheck every five minutes while signed in, even after a task interruption
 # that Windows does not treat as a restartable failure. IgnoreNew keeps one server.

@@ -1,3 +1,4 @@
+import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { runProcess } from "./process";
 
@@ -20,7 +21,8 @@ export async function runCodex(
     try {
       return await runProcess(executable, args, options);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "EACCES") throw error;
       return undefined;
     }
   };
@@ -39,7 +41,7 @@ export async function runCodex(
         "-Command",
         "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation",
       ],
-      { timeout: 5000, signal: options.signal },
+      { timeout: 15000, signal: options.signal },
     ).catch(() => "");
     if (options.signal?.aborted) throw new Error("Worker cancelled");
     if (path.isAbsolute(install.trim())) {
@@ -47,6 +49,29 @@ export async function runCodex(
         path.join(install.trim(), "app", "resources", "codex.exe"),
       );
       if (result !== undefined) return result;
+    }
+    // Desktop updates replace the user-local CLI directory. Try the newest
+    // installed executable if neither PATH nor the packaged one can launch.
+    const localAppData = process.env.LOCALAPPDATA;
+    if (localAppData && path.isAbsolute(localAppData)) {
+      const bin = path.join(localAppData, "OpenAI", "Codex", "bin");
+      const dirs = await readdir(bin, { withFileTypes: true }).catch(() => []);
+      const executables = await Promise.all(
+        dirs
+          .filter(
+            (dir) => dir.isDirectory() && /^[a-f0-9]{16}$/i.test(dir.name),
+          )
+          .map(async (dir) => {
+            const file = path.join(bin, dir.name, "codex.exe");
+            return { file, info: await stat(file).catch(() => undefined) };
+          }),
+      );
+      for (const { file } of executables
+        .filter(({ info }) => info?.isFile())
+        .sort((a, b) => b.info!.mtimeMs - a.info!.mtimeMs)) {
+        const result = await launch(file);
+        if (result !== undefined) return result;
+      }
     }
   }
   throw new CodexUnavailable();
